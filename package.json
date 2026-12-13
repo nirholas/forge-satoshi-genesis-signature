@@ -1,53 +1,84 @@
 {
-	"name": "forge-satoshi-genesis-signature",
-	"version": "1.0.0",
-	"description": "Forge an ECDSA signature that verifies against Satoshi Nakamoto's genesis block key, then see exactly why it proves nothing. Replay, SIGHASH_SINGLE and Ed25519 demos plus a claim checker.",
+	"name": "@nirholas/forge-satoshi-genesis-signature",
+	"version": "1.1.0",
+	"description": "Check \"signed by Satoshi\" claims and see why hash-only ECDSA signatures prove nothing. Interactive lab, MCP server (stdio + hosted) and REST API: claim checker, forgery, block 170 replay, SIGHASH_SINGLE and Ed25519 demos.",
 	"type": "module",
 	"license": "Apache-2.0",
 	"homepage": "https://forge-satoshi-genesis-signature.nirholas.workers.dev",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nirholas/forge-satoshi-genesis-signature.git"
+	},
+	"bugs": {
+		"url": "https://github.com/nirholas/forge-satoshi-genesis-signature/issues"
+	},
 	"keywords": [
+		"bitcoin",
+		"claim-checker",
+		"cryptography",
+		"ecdsa",
+		"ed25519",
+		"education",
+		"fake-proof",
+		"genesis-block",
+		"mcp",
+		"mcp-server",
+		"model-context-protocol",
 		"satoshi",
 		"satoshi-nakamoto",
-		"genesis-block",
-		"signature-forgery",
-		"fake-proof",
-		"ecdsa",
 		"secp256k1",
-		"bitcoin",
-		"signmessage",
 		"sighash-single",
-		"ed25519",
+		"signature-forgery",
+		"signmessage",
 		"solana",
-		"cryptography",
-		"education"
+		"x402"
 	],
+	"bin": {
+		"forge-satoshi-mcp": "bin/mcp.js"
+	},
+	"exports": {
+		".": "./src/core.js",
+		"./server": "./src/server.js",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"bin/mcp.js",
+		"src/core.js",
+		"src/server.js",
+		"content/site.json",
+		"content/faq.json",
+		"README.md",
+		"LICENSE"
+	],
+	"mcpName": "io.github.nirholas/forge-satoshi-genesis-signature",
+	"publishConfig": {
+		"access": "public"
+	},
 	"scripts": {
 		"dev": "vite",
 		"build": "vite build",
 		"preview": "vite preview",
 		"test": "vitest run",
 		"images": "node scripts/render-images.mjs",
-		"deploy": "vite build && wrangler deploy"
+		"deploy": "vite build && wrangler deploy",
+		"mcp": "node bin/mcp.js"
 	},
 	"dependencies": {
-		"@fontsource/inter": "^5.3.1",
-		"@fontsource/jetbrains-mono": "^5.3.1",
-		"@fontsource/space-grotesk": "^5.3.1",
+		"@nirholas/agent-api-kit": "^0.3.0",
 		"@noble/curves": "^2.5.0",
 		"@noble/hashes": "^2.4.0",
 		"bs58": "^6.0.0"
 	},
 	"devDependencies": {
+		"@fontsource/inter": "^5.3.1",
+		"@fontsource/jetbrains-mono": "^5.3.1",
+		"@fontsource/space-grotesk": "^5.3.1",
 		"playwright": "^1.65.2",
 		"vite": "^8.4.2",
 		"vitest": "^5.1.2",
 		"wrangler": "^4.172.1"
 	},
 	"engines": {
-		"node": ">=20"
-	},
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/nirholas/forge-satoshi-genesis-signature.git"
+		"node": ">=20.10"
 	}
 }

@@ -14,14 +14,13 @@ import {
 	toHex32,
 	bitcoinMessageHash,
 	sha256Int,
-	parseSignature,
 	replayExample,
-	findReplay,
 	sighashSingleDemo,
-	SIGHASH_ONE,
 	decodeSolanaAddress,
 	attemptEd25519Forgery,
 	DEFAULT_SOLANA_ADDRESS,
+	checkClaim,
+	ClaimInputError,
 } from './core.js';
 import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
@@ -221,68 +220,39 @@ function syncInspectorMode() {
 	$('lab-i-msg-wrap').hidden = hashMode;
 }
 
-function presetName(pubHex) {
-	try {
-		const P = parseSecpPublicKey(pubHex);
-		return SATOSHI_KEYS.find((k) => parseSecpPublicKey(k.pubkey).equals(P))?.label ?? null;
-	} catch {
-		return null;
-	}
+const FIELD_TITLES = { publicKey: 'Check the public key', signature: 'Check the signature', hash: 'Check the hash', message: 'Add the message' };
+
+/** The replay sentence with the transaction linked, built from checkClaim's replay record. */
+function replayParagraph(replay) {
+	return el(
+		'p',
+		{ class: 'lab-result-body' },
+		'This exact signature is already public: it is in transaction ',
+		el('a', { href: replay.url, rel: 'noopener', target: '_blank', class: 'lab-mono' }, replay.txid.slice(0, 16) + '...'),
+		`, block ${replay.height}, signed in January 2009. Copying it proves nothing about the person posting it.`,
+	);
 }
 
 function inspect(e) {
 	e?.preventDefault();
 	const box = $('lab-result');
-	let P, sig;
+	const hashMode = inspectorMode() === 'hash';
+	let v;
 	try {
-		P = parseSecpPublicKey($('lab-i-pub').value);
+		v = checkClaim({
+			publicKey: $('lab-i-pub').value,
+			signature: $('lab-i-sig').value,
+			...(hashMode ? { hash: $('lab-i-hash').value.trim() || ' ' } : { message: $('lab-i-msg').value }),
+		});
 	} catch (err) {
-		return setResult(box, 'error', 'Check the public key', err.message);
+		if (!(err instanceof ClaimInputError)) throw err;
+		const body = err.field === 'message' ? 'Paste the exact message, or switch to "Only a hash" if that is all you were given.' : err.message;
+		return setResult(box, 'error', FIELD_TITLES[err.field], body);
 	}
-	try {
-		sig = parseSignature($('lab-i-sig').value);
-	} catch (err) {
-		return setResult(box, 'error', 'Check the signature', err.message);
-	}
-	const { r, s } = sig;
-	const keyName = presetName($('lab-i-pub').value);
-	const keyLine = keyName ? `The key is Satoshi's ${keyName} key. ` : '';
-	const seen = findReplay(r, s);
-	const replayNote = seen
-		? el('p', { class: 'lab-result-body' }, `This exact signature is already public: it is in transaction `, el('a', { href: `https://mempool.space/tx/${seen.txid}`, rel: 'noopener', target: '_blank', class: 'lab-mono' }, seen.txid.slice(0, 16) + '...'), `, block ${seen.height}, signed in January 2009. Copying it proves nothing about the person posting it.`)
-		: null;
-
-	if (inspectorMode() === 'hash') {
-		const t = $('lab-i-hash').value.trim().replace(/^0x/i, '');
-		if (!/^[0-9a-f]{1,64}$/i.test(t)) return setResult(box, 'error', 'Check the hash', 'Enter z as up to 64 hex characters.');
-		const z = BigInt('0x' + t);
-		const ok = nobleVerifyHash({ z, r, s, P });
-		if (seen && ok) return setResult(box, 'warn', 'Replayed: a real signature, over an old transaction', replayNote, keyLine + 'It verifies because it signs that 2009 payment. A hash is not a statement.');
-		if (ok && z === SIGHASH_ONE) return setResult(box, 'warn', 'The SIGHASH_SINGLE constant', `${keyLine}The hash is 0x01 followed by 31 zero bytes, the value the legacy SIGHASH_SINGLE bug signs. It covers no message at all.`);
-		if (ok)
-			return setResult(
-				box,
-				'warn',
-				'Valid, and it proves nothing',
-				`${keyLine}The signature verifies against this hash, but without the message behind the hash, anyone can produce this for any public key. Exhibit A at the top of the page is one. Ask for the message itself.`,
-			);
-		return setResult(box, 'danger', 'Does not verify', `${keyLine}The signature does not match this hash under this key, even with the hash handed over directly.`, replayNote);
-	}
-
-	const msg = $('lab-i-msg').value;
-	if (!msg) return setResult(box, 'error', 'Add the message', 'Paste the exact message, or switch to "Only a hash" if that is all you were given.');
-	const viaPrefix = nobleVerifyHash({ z: bitcoinMessageHash(msg), r, s, P });
-	const viaRaw = !viaPrefix && nobleVerifyHash({ z: sha256Int(msg), r, s, P });
-	if (viaPrefix || viaRaw)
-		return setResult(
-			box,
-			'success',
-			'Genuine signature over this message',
-			`${keyLine}Verified ${viaPrefix ? 'in the Bitcoin signed-message format, the same check as verifymessage' : 'over the plain SHA-256 of the message'}. The holder of this private key signed exactly this text.`,
-			'That proves control of the key, not identity, and only if the message was chosen fresh by someone else. An old signed message can be reposted forever.',
-		);
-	if (seen) return setResult(box, 'warn', 'Replayed: a real signature, over a different statement', replayNote, `${keyLine}It does not verify against this message, because what it signs is that old transaction.`);
-	return setResult(box, 'danger', 'Does not verify', `${keyLine}The signature does not match this message under this key, in the signed-message format or as plain SHA-256. Check for whitespace or line-ending differences.`);
+	// checkClaim's text names the replay transaction in full; the page links it instead.
+	const linked = (text) => (v.replay && text?.startsWith('This exact signature is already public') ? replayParagraph(v.replay) : text);
+	const detail = v.verdict === 'valid-hash-only' ? v.detail.replace(' Ask for the message itself.', ' Exhibit A at the top of the page is one. Ask for the message itself.') : v.detail;
+	setResult(box, v.tone, v.title, linked(detail), linked(v.note));
 }
 
 function loadInspector({ pubHex, sigHex, mode, hash = '', message = '' }) {

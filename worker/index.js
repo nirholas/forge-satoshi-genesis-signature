@@ -1,6 +1,13 @@
-// The site is static assets. This Worker runs only for the page itself (see
-// run_worker_first in wrangler.toml) so AI agents that ask for markdown get
-// /index.md from the same URL, while browsers get the HTML page.
+// One Worker serves the static site and the agent API.
+//
+// The site is static assets. The Worker runs first only for the page itself and
+// the API paths (run_worker_first in wrangler.toml): agents that ask the page
+// for markdown get /index.md from the same URL, browsers get the HTML page, and
+// /mcp, /v1/tools/*, /openapi.json and /api are the MCP server and REST API
+// defined in src/server.js (via @nirholas/agent-api-kit).
+
+import { createWorker } from '@nirholas/agent-api-kit';
+import server from '../src/server.js';
 
 /**
  * The q-value an Accept header gives a media type, taken from the most specific
@@ -39,13 +46,14 @@ function withHeaders(response, headers) {
 	return out;
 }
 
-export default {
-	async fetch(request, env) {
-		if (wantsMarkdown(request.headers.get('Accept'))) {
-			const md = await env.ASSETS.fetch(new Request(new URL('/index.md', request.url), { headers: request.headers }));
-			return withHeaders(md, { 'Content-Type': 'text/markdown; charset=utf-8', Vary: 'Accept' });
-		}
-		const page = await env.ASSETS.fetch(request);
-		return withHeaders(page, { Vary: 'Accept', Link: ALTERNATES });
-	},
-};
+/** The site: markdown twin for agents that ask for it, otherwise the asset as-is. */
+export async function serveSite(request, env) {
+	if (wantsMarkdown(request.headers.get('Accept'))) {
+		const md = await env.ASSETS.fetch(new Request(new URL('/index.md', request.url), { headers: request.headers }));
+		return withHeaders(md, { 'Content-Type': 'text/markdown; charset=utf-8', Vary: 'Accept' });
+	}
+	const page = await env.ASSETS.fetch(request);
+	return withHeaders(page, { Vary: 'Accept', Link: ALTERNATES });
+}
+
+export default createWorker({ ...server, site: true, fetch: serveSite });

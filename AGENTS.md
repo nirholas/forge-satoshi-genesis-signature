@@ -28,12 +28,16 @@ src/style.css        design tokens and styles, all prefixed lab-
 index.html           markup with %SITE_*% tokens and <!-- @... --> markers the build fills in
 content/             site.json, faq.json, sources.json, guide.md
 seo/plugin.js        Vite plugin: content/ -> meta, JSON-LD, FAQ and crawler files
-worker/index.js      Cloudflare Worker: markdown twin for Accept: text/markdown
+src/server.js        MCP server + API definition: tools, resources, prompt over src/core.js
+bin/mcp.js           stdio MCP server (npm bin)
+worker/index.js      Cloudflare Worker: site (markdown twin for Accept: text/markdown) + API (/mcp, /v1/tools/*, /openapi.json, /api)
 scripts/render-images.mjs  renders public/og.png and the app icons
 public/              og.png and icons, copied into dist/ as-is
 tests/core.test.js            pins every claim the page makes
+tests/claim.test.js           pins every checkClaim verdict
+tests/api.test.js             REST, MCP over HTTP and stdio, site/API split
 tests/discoverability.test.js pins the crawler files, JSON-LD and markdown negotiation
-wrangler.toml        Worker name, assets from ./dist, worker runs first only for / and /index.html
+wrangler.toml        Worker name, assets from ./dist, worker runs first for /, /index.html and the API paths; x402 addresses, API_KEYS KV, rate limits, admin token
 ```
 
 ## Commands
@@ -44,7 +48,8 @@ npm run dev      # http://localhost:5173
 npm test         # vitest
 npm run build    # static site in dist/
 npm run images   # re-render og.png and the icons after changing the look
-npm run deploy   # vite build && wrangler deploy
+npm run deploy   # vite build && wrangler deploy (site + API)
+npm run mcp      # stdio MCP server
 ```
 
 Node 20 or newer. `npm run deploy` needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the
@@ -55,8 +60,11 @@ environment, or a prior `npx wrangler login`.
 - Keep `src/core.js` free of DOM access so the tests can pin it directly.
 - `src/main.js` builds the DOM from text nodes only. Do not introduce `innerHTML` for user input or
   computed values.
-- Everything runs client-side and nothing the user types leaves the page. Do not add network calls
-  or analytics that send input anywhere.
+- Everything on the page runs client-side and nothing the user types leaves the page. Do not add network calls
+  or analytics that send input anywhere. The API in `src/server.js` runs the same `src/core.js` server-side;
+  it must stay pure computation too (no outbound requests, nothing stored).
+- The claim verdict lives in `checkClaim` in `src/core.js`. The page, the API and the MCP server all call it;
+  never re-implement a verdict elsewhere.
 - The visible FAQ must match the `FAQPage` JSON-LD word for word; a test enforces it, and both come
   from `content/faq.json`.
 - The build uses a relative base (`base: './'`) so `dist/` works from any path. Keep asset paths

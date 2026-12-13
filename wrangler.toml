@@ -1,12 +1,64 @@
 name = "forge-satoshi-genesis-signature"
 compatibility_date = "2026-12-01"
 
+# One Worker for the site and the agent API (worker/index.js).
 # Vite builds the static site to dist/ and Cloudflare serves it as static
-# assets. The Worker runs only for the page URL, to answer AI agents that send
-# Accept: text/markdown with the markdown twin of the page.
+# assets. The Worker runs first only for the page URL (to answer AI agents that
+# send Accept: text/markdown with the markdown twin of the page) and for the
+# API paths: /mcp, /v1/tools/*, /openapi.json, /api, /health, /admin/* and the
+# MCP and x402 discovery files. Everything else is a plain asset.
 main = "worker/index.js"
 
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/", "/index.html"]
+run_worker_first = [
+	"/",
+	"/index.html",
+	"/mcp",
+	"/v1/*",
+	"/api",
+	"/api/*",
+	"/openapi.json",
+	"/health",
+	"/.well-known/mcp/*",
+	"/.well-known/mcp.json",
+	"/.well-known/x402",
+	"/admin/*",
+]
+
+[observability]
+enabled = true
+
+# x402 receiving addresses for this project (USDC on Base and Solana). Only
+# public addresses live here, never keys.
+[vars]
+PAYTO_BASE = "0x40208E14679658Fcfbf780572A4ca7D352d46c73"
+PAYTO_SOLANA = "FoAtLk5CjUp3APREyDpSrSjYjpjvZna8HLARreovno23"
+
+# API keys shared by the nirholas agent APIs on this account (SHA-256 hashes only).
+[[kv_namespaces]]
+binding = "API_KEYS"
+id = "d60dd6defec649c687f38e13825d472f"
+
+# Free tier per IP, trial calls of priced tools per IP, and API-key limits.
+[[ratelimits]]
+name = "FREE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "TRIAL_LIMITER"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "KEY_LIMITER"
+namespace_id = "1003"
+simple = { limit = 600, period = 60 }
+
+# Admin token for /admin/keys, from Cloudflare Secrets Store.
+[[secrets_store_secrets]]
+binding = "ADMIN_TOKEN"
+store_id = "33d7f32faa7b41a49e53b9213791b105"
+secret_name = "AGENT_API_ADMIN_TOKEN"

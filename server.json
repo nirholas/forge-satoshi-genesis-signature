@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.nirholas/forge-satoshi-genesis-signature",
+  "title": "Forge Satoshi Genesis Signature",
+  "description": "Check \"signed by Satoshi\" claims; see why hash-only ECDSA signatures prove nothing.",
+  "websiteUrl": "https://forge-satoshi-genesis-signature.nirholas.workers.dev/",
+  "repository": {
+    "url": "https://github.com/nirholas/forge-satoshi-genesis-signature",
+    "source": "github"
+  },
+  "version": "1.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@nirholas/forge-satoshi-genesis-signature",
+      "version": "1.1.0",
+      "runtimeHint": "npx",
+      "transport": { "type": "stdio" }
+    }
+  ],
+  "remotes": [
+    { "type": "streamable-http", "url": "https://forge-satoshi-genesis-signature.nirholas.workers.dev/mcp" }
+  ]
+}

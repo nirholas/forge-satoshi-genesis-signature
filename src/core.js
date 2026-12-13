@@ -478,3 +478,96 @@ export function attemptEd25519Forgery(addressBytes, message, { scalars } = {}) {
 
 /** The address the Solana section opens on: the SPL Token program id, an ordinary on-curve key. */
 export const DEFAULT_SOLANA_ADDRESS = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+
+// ── 5. Claim checker: one verdict for the page, the API and the MCP server ──
+
+/** A problem with what the claimant supplied; `field` names the input. */
+export class ClaimInputError extends Error {
+	constructor(field, message) {
+		super(message);
+		this.field = field;
+	}
+}
+
+/** Which of Satoshi's early keys this is, or null. */
+export function satoshiKeyFor(P) {
+	return SATOSHI_KEYS.find((k) => parseSecpPublicKey(k.pubkey).equals(P)) ?? null;
+}
+
+/**
+ * Judge a "signed by Satoshi" claim: a public key, a signature, and either the
+ * exact message or only a 32-byte hash. Returns a verdict and the sentences
+ * the page shows; throws ClaimInputError when an input cannot be parsed.
+ *
+ *   genuine          verifies over the message (signed-message format or plain SHA-256)
+ *   replayed         a real signature already on chain, reposted
+ *   sighash-single   verifies against the SIGHASH_SINGLE constant, which covers no message
+ *   valid-hash-only  verifies against a bare hash, which anyone can forge for any key
+ *   invalid          does not verify
+ */
+export function checkClaim({ publicKey, signature, message, hash } = {}) {
+	let P, sig;
+	try {
+		P = parseSecpPublicKey(publicKey ?? '');
+	} catch (e) {
+		throw new ClaimInputError('publicKey', e.message);
+	}
+	try {
+		sig = parseSignature(signature ?? '');
+	} catch (e) {
+		throw new ClaimInputError('signature', e.message);
+	}
+	const hashMode = hash != null && hash !== '';
+	if (!hashMode && !message) throw new ClaimInputError('message', 'Give the exact message that was signed, or the hash if that is all you were given.');
+	const { r, s } = sig;
+	const key = satoshiKeyFor(P);
+	const keyLine = key ? `The key is Satoshi's ${key.label} key. ` : '';
+	const seen = findReplay(r, s);
+	const replay = seen ? { txid: seen.txid, height: seen.height, url: `https://mempool.space/tx/${seen.txid}` } : null;
+	const replayNote = seen
+		? `This exact signature is already public: it is in transaction ${seen.txid}, block ${seen.height}, signed in January 2009. Copying it proves nothing about the person posting it.`
+		: null;
+	const base = {
+		mode: hashMode ? 'hash' : 'message',
+		signatureFormat: sig.format,
+		key: key ? { id: key.id, label: key.label, height: key.height, status: key.status } : null,
+		replay,
+	};
+	const result = (verdict, tone, title, detail, note = null, checks = {}) => ({ verdict, tone, title, detail, note, ...base, checks });
+
+	if (hashMode) {
+		const t = String(hash).trim().replace(/^0x/i, '');
+		if (!/^[0-9a-f]{1,64}$/i.test(t)) throw new ClaimInputError('hash', 'Enter z as up to 64 hex characters.');
+		const z = BigInt('0x' + t);
+		const ok = nobleVerifyHash({ z, r, s, P });
+		const checks = { hash: ok };
+		if (seen && ok) return result('replayed', 'warn', 'Replayed: a real signature, over an old transaction', replayNote, keyLine + 'It verifies because it signs that 2009 payment. A hash is not a statement.', checks);
+		if (ok && z === SIGHASH_ONE)
+			return result('sighash-single', 'warn', 'The SIGHASH_SINGLE constant', `${keyLine}The hash is 0x01 followed by 31 zero bytes, the value the legacy SIGHASH_SINGLE bug signs. It covers no message at all.`, null, checks);
+		if (ok)
+			return result(
+				'valid-hash-only',
+				'warn',
+				'Valid, and it proves nothing',
+				`${keyLine}The signature verifies against this hash, but without the message behind the hash, anyone can produce this for any public key. Ask for the message itself.`,
+				null,
+				checks,
+			);
+		return result('invalid', 'danger', 'Does not verify', `${keyLine}The signature does not match this hash under this key, even with the hash handed over directly.`, replayNote, checks);
+	}
+
+	const viaPrefix = nobleVerifyHash({ z: bitcoinMessageHash(message), r, s, P });
+	const viaRaw = !viaPrefix && nobleVerifyHash({ z: sha256Int(message), r, s, P });
+	const checks = { signedMessageFormat: viaPrefix, plainSha256: viaRaw };
+	if (viaPrefix || viaRaw)
+		return result(
+			'genuine',
+			'success',
+			'Genuine signature over this message',
+			`${keyLine}Verified ${viaPrefix ? 'in the Bitcoin signed-message format, the same check as verifymessage' : 'over the plain SHA-256 of the message'}. The holder of this private key signed exactly this text.`,
+			'That proves control of the key, not identity, and only if the message was chosen fresh by someone else. An old signed message can be reposted forever.',
+			checks,
+		);
+	if (seen) return result('replayed', 'warn', 'Replayed: a real signature, over a different statement', replayNote, `${keyLine}It does not verify against this message, because what it signs is that old transaction.`, checks);
+	return result('invalid', 'danger', 'Does not verify', `${keyLine}The signature does not match this message under this key, in the signed-message format or as plain SHA-256. Check for whitespace or line-ending differences.`, null, checks);
+}
